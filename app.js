@@ -10,7 +10,7 @@ const baht = n => '฿' + Number(n || 0).toLocaleString('th-TH');
 const num = v => (v === '' || v == null || isNaN(+v)) ? null : +v;
 const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2800); };
 const errText = e => { const m = e?.message || String(e); try { return JSON.parse(m).message || m; } catch { return m; } };
-const APP_VERSION = 'v96'; // โชว์ไว้ที่แถบสถานะซิงก์ — เช็กง่ายๆ ว่าเครื่องนี้โหลดโค้ดรุ่นล่าสุดจริงหรือยัง (อัปเดตเลขนี้คู่กับ sw.js ทุกครั้งที่ส่งไฟล์ใหม่)
+const APP_VERSION = 'v97'; // โชว์ไว้ที่แถบสถานะซิงก์ — เช็กง่ายๆ ว่าเครื่องนี้โหลดโค้ดรุ่นล่าสุดจริงหรือยัง (อัปเดตเลขนี้คู่กับ sw.js ทุกครั้งที่ส่งไฟล์ใหม่)
 
 /* ---------- โครงสร้างข้อมูล (ตรงกับ supabase/schema.sql) ---------- */
 const COLS = {
@@ -550,11 +550,33 @@ const FOLLOWUP_TYPES = [['myopia', 'ติดตามคุมสายตา�
 const FOLLOWUP_TYPE_LABEL = Object.fromEntries(FOLLOWUP_TYPES);
 const FOLLOWUP_STATUS_LABEL = { pending: 'รอโทรนัด', called: 'โทรแล้ว', done: 'เสร็จสิ้น' };
 const FOLLOWUP_REMIND_DAYS = 3; // แจ้งเตือนล่วงหน้ากี่วันก่อนถึงวันนัด (ขึ้นในรายการ "ต้องโทรนัด")
-// ใบตรวจสายตาที่มีนัดติดตามตั้งไว้ ยังไม่เสร็จ และถึงกำหนด/ใกล้ถึงกำหนดภายใน FOLLOWUP_REMIND_DAYS วัน (รวมที่เลยกำหนดมาแล้วแต่ยังไม่ได้โทรด้วย) — เรียงนัดใกล้สุดขึ้นก่อน
-function followupDueSoon() {
+// แปลงนัดติดตามสายตา (จาก prescriptions.meta) ให้เป็นรูปแบบเดียวกับนัดส่งแว่น เพื่อรวมแสดงในหน้า "นัดหมาย" หน้าเดียวกัน
+function followupRows() {
+  return live('prescriptions').filter(r => r.meta && r.meta.followup_date).map(r => ({
+    kind: 'followup', id: r.id, customer_id: r.customer_id, date: r.meta.followup_date,
+    typeLabel: FOLLOWUP_TYPE_LABEL[r.meta.followup_type] || '', note: r.meta.followup_note || '',
+    status: r.meta.followup_status || 'pending'
+  }));
+}
+// นัดส่งแว่นลูกค้า — มาจาก "วันนัดรับสินค้า" ที่ตั้งไว้ตอนขาย (quotes.meta.pickupDate) ใช้เตือนให้โทรตามเลนส์จากแล็บให้ทันส่งลูกค้าตามนัด (คนละเรื่องกับนัดติดตามสายตา)
+// รายละเอียดเลนส์ (ยี่ห้อ/รุ่น) ดึงจากชื่อรายการเลนส์ในบิลนั้นให้อัตโนมัติ ไม่ต้องพิมพ์ซ้ำ
+function pickupRows() {
+  return live('quotes').filter(q => q.meta && q.meta.pickupDate).map(q => {
+    const lensItems = live('quote_items').filter(i => i.quote_id === q.id && i.product_type === 'lens');
+    const lensNote = lensItems.map(i => i.item_name_snapshot).join(', ');
+    return {
+      kind: 'pickup', id: q.id, customer_id: q.customer_id, date: q.meta.pickupDate,
+      typeLabel: 'นัดส่งแว่นลูกค้า' + (q.quote_number ? ` (${q.quote_number})` : ''),
+      note: lensNote, status: q.meta.pickupStatus || 'pending'
+    };
+  });
+}
+function allApptRows() { return [...followupRows(), ...pickupRows()]; }
+// นัดหมายทั้งสองประเภทที่ยังไม่เสร็จ และถึงกำหนด/ใกล้ถึงกำหนดภายใน FOLLOWUP_REMIND_DAYS วัน (รวมที่เลยกำหนดมาแล้วแต่ยังไม่ได้โทรด้วย) — เรียงนัดใกล้สุดขึ้นก่อน
+function apptDueSoon() {
   const threshold = new Date(Date.now() + FOLLOWUP_REMIND_DAYS * 86400000).toISOString().slice(0, 10);
-  return live('prescriptions').filter(r => r.meta && r.meta.followup_date && r.meta.followup_status !== 'done' && r.meta.followup_date <= threshold)
-    .sort((a, b) => (a.meta.followup_date || '').localeCompare(b.meta.followup_date || ''));
+  return allApptRows().filter(r => r.status !== 'done' && r.date && r.date <= threshold)
+    .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 }
 // ใบตรวจสายตาล่าสุดของลูกค้าคนนี้ (ไว้ผูกนัดติดตามจากหน้าประวัติลูกค้าโดยไม่ต้องเปิดฟอร์มตรวจทั้งใบ) — ถ้ายังไม่เคยตรวจเลย จะสร้างใบเปล่าไว้เก็บแค่นัดติดตามให้
 function latestRxForFollowup(custId) {
@@ -1359,41 +1381,41 @@ const views = {
     ${rows.length ? `<div class="panel wrap"><table><tr><th>รหัส</th><th>ชื่อ</th><th>โทรศัพท์</th><th>ใช้บริการล่าสุด</th><th>ค่าสายตาล่าสุด</th><th></th></tr>${shown.map(c => `<tr><td>${esc(c.customer_code || '-')}</td><td>${esc(c.full_name)}</td><td>${esc(c.phone || '')}</td><td class="tag">${visit(c).text || '-'}</td><td class="tag">${esc(rxText(latestRx(c.id)))}</td><td class="act"><button class="btn line sm" data-act="viewcust" data-id="${c.id}">เปิด</button>${mgr() ? ` <button class="btn line sm bad" data-act="delcust" data-id="${c.id}">ลบ</button>` : ''}</td></tr>`).join('')}</table></div>${rows.length > shown.length ? `<p class="tag">แสดง ${shown.length} จาก ${rows.length} ราย พิมพ์ค้นหาเพื่อกรอง</p>` : ''}` : empty('ยังไม่มีลูกค้าที่ตรงกับการค้นหา', '<button class="btn" data-act="newcust">เพิ่มลูกค้าคนแรก</button> <button class="btn line" data-act="impcust">นำเข้าจาก CSV</button>')}`;
   },
   followups() {
-    // ข้อมูลนัดติดตามทั้งหมดอ่านจาก prescriptions.meta ของแต่ละใบตรวจสายตาโดยตรง (ไม่มีตารางแยก)
+    // รวมนัดหมาย 2 ประเภทไว้หน้าเดียวกัน: นัดติดตามสายตา (จาก prescriptions.meta) + นัดส่งแว่นลูกค้า (จาก quotes.meta.pickupDate)
     const q = (S.apptQ || '').toLowerCase();
-    let rows = live('prescriptions').filter(r => r.meta && r.meta.followup_date);
-    if (q) rows = rows.filter(r => [custName(r.customer_id), find('customer_profiles', r.customer_id)?.phone, r.meta.followup_note].join(' ').toLowerCase().includes(q));
-    const dueIds = new Set(followupDueSoon().map(r => r.id));
+    let rows = allApptRows();
+    if (q) rows = rows.filter(r => [custName(r.customer_id), find('customer_profiles', r.customer_id)?.phone, r.note].join(' ').toLowerCase().includes(q));
+    const dueIds = new Set(apptDueSoon().map(r => r.kind + ':' + r.id));
     const statusFilter = S.apptStatus || 'open';
-    const filtered = rows.filter(r => statusFilter === 'all' ? true : statusFilter === 'open' ? r.meta.followup_status !== 'done' : r.meta.followup_status === statusFilter)
-      .sort((a, b) => (a.meta.followup_date || '').localeCompare(b.meta.followup_date || ''));
-    const due = followupDueSoon();
+    const filtered = rows.filter(r => statusFilter === 'all' ? true : statusFilter === 'open' ? r.status !== 'done' : r.status === statusFilter)
+      .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+    const due = apptDueSoon();
     const tab = (id, l) => `<button class="chip ${statusFilter === id ? 'on' : ''}" data-act="apptfilter" data-id="${id}">${l}</button>`;
     const phoneOf = r => find('customer_profiles', r.customer_id)?.phone || '';
-    const lineFor = r => `<b>${esc(custName(r.customer_id))}</b>${phoneOf(r) ? ` · <a href="tel:${esc(phoneOf(r))}">${esc(phoneOf(r))}</a>` : ''} · ${day(r.meta.followup_date)} · ${esc(FOLLOWUP_TYPE_LABEL[r.meta.followup_type] || '')}${r.meta.followup_note ? ' (' + esc(r.meta.followup_note) + ')' : ''}`;
-    const row = r => `<tr style="${dueIds.has(r.id) ? 'background:#fdf3e4' : ''}">
-      <td>${day(r.meta.followup_date)}</td>
+    const lineFor = r => `<b>${esc(custName(r.customer_id))}</b>${phoneOf(r) ? ` · <a href="tel:${esc(phoneOf(r))}">${esc(phoneOf(r))}</a>` : ''} · ${day(r.date)} · ${esc(r.typeLabel)}${r.note ? ' (' + esc(r.note) + ')' : ''}`;
+    const row = r => `<tr style="${dueIds.has(r.kind + ':' + r.id) ? 'background:#fdf3e4' : ''}">
+      <td>${day(r.date)}</td>
       <td>${esc(custName(r.customer_id))}</td>
       <td>${phoneOf(r) ? `<a href="tel:${esc(phoneOf(r))}">${esc(phoneOf(r))}</a>` : '-'}</td>
-      <td>${esc(FOLLOWUP_TYPE_LABEL[r.meta.followup_type] || '-')}${r.meta.followup_note ? `<br><span class="tag">${esc(r.meta.followup_note)}</span>` : ''}</td>
-      <td><span class="st ${r.meta.followup_status || 'pending'}">${esc(FOLLOWUP_STATUS_LABEL[r.meta.followup_status || 'pending'])}</span></td>
+      <td>${esc(r.typeLabel || '-')}${r.note ? `<br><span class="tag">${esc(r.note)}</span>` : ''}</td>
+      <td><span class="st ${r.status || 'pending'}">${esc(FOLLOWUP_STATUS_LABEL[r.status || 'pending'])}</span></td>
       <td class="act">
-        ${(r.meta.followup_status || 'pending') === 'pending' ? `<button class="btn line sm" data-act="apptcalled" data-id="${r.id}">โทรแล้ว</button>` : ''}
-        ${r.meta.followup_status !== 'done' ? `<button class="btn line sm" data-act="apptdone" data-id="${r.id}">เสร็จสิ้น</button>` : ''}
-        <button class="btn line sm" data-act="apptedit" data-id="${r.customer_id}">แก้ไข</button>
-        <button class="btn line sm bad" data-act="apptcancel" data-id="${r.id}">ลบนัด</button>
+        ${(r.status || 'pending') === 'pending' ? `<button class="btn line sm" data-act="apptcalled" data-kind="${r.kind}" data-id="${r.id}">โทรแล้ว</button>` : ''}
+        ${r.status !== 'done' ? `<button class="btn line sm" data-act="apptdone" data-kind="${r.kind}" data-id="${r.id}">เสร็จสิ้น</button>` : ''}
+        ${r.kind === 'followup' ? `<button class="btn line sm" data-act="apptedit" data-id="${r.customer_id}">แก้ไข</button>` : `<button class="btn line sm" data-act="viewq" data-id="${r.id}">แก้ไข</button>`}
+        <button class="btn line sm bad" data-act="apptcancel" data-kind="${r.kind}" data-id="${r.id}">ลบนัด</button>
       </td>
     </tr>`;
-    return `<div class="bar"><div><h1>นัดหมาย</h1><p class="sub" style="margin:0">นัดติดตามที่ตั้งไว้ในใบตรวจสายตาของลูกค้าแต่ละคน — ระบบจะไฮไลต์รายการที่ถึงกำหนดโทรนัดภายใน ${FOLLOWUP_REMIND_DAYS} วันให้อัตโนมัติ</p></div>
+    return `<div class="bar"><div><h1>นัดหมาย</h1><p class="sub" style="margin:0">นัดติดตามสายตา + นัดส่งแว่นลูกค้า (ตามวันนัดรับสินค้าที่ตั้งไว้ตอนขาย) — ระบบจะไฮไลต์รายการที่ถึงกำหนดภายใน ${FOLLOWUP_REMIND_DAYS} วันให้อัตโนมัติ</p></div>
       <div class="tools"><input placeholder="ค้นหาชื่อ/เบอร์/หมายเหตุ" value="${esc(S.apptQ || '')}" data-bind="apptq" style="width:220px"></div></div>
-    <p class="tag" style="margin:-4px 0 14px">ตั้ง/แก้นัดติดตามได้จากหน้าประวัติลูกค้า (กด "ตั้งนัดติดตาม") หรือตอนกรอกใบตรวจสายตาในหัวข้อ "สรุปผล"</p>
+    <p class="tag" style="margin:-4px 0 14px">ตั้ง/แก้นัดติดตามสายตาได้จากหน้าประวัติลูกค้า (กด "ตั้งนัดติดตาม") หรือตอนกรอกใบตรวจสายตาในหัวข้อ "สรุปผล" · นัดส่งแว่นลูกค้ามาจาก "วันนัดรับสินค้า" ที่ตั้งไว้ตอนขาย (รายละเอียดเลนส์ดึงจากชื่อรายการเลนส์ในบิลนั้นให้อัตโนมัติ) แก้ไขวันนัด/ดูรายละเอียดบิลได้จากปุ่ม "แก้ไข"</p>
     ${due.length ? `<div class="panel" style="padding:16px 18px;margin-bottom:14px;border-color:#c9a961;background:#fdf8ee"><b style="color:#7a3b2e">📞 ต้องโทรนัด ${due.length} ราย (ถึงกำหนด/ใกล้ถึงภายใน ${FOLLOWUP_REMIND_DAYS} วัน)</b>
       <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">${due.map(r => `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 0;border-bottom:1px dashed rgba(0,0,0,.1)">
         <span>${lineFor(r)}</span>
-        <span><button class="btn line sm" data-act="apptcalled" data-id="${r.id}">โทรแล้ว</button></span>
+        <span><button class="btn line sm" data-act="apptcalled" data-kind="${r.kind}" data-id="${r.id}">โทรแล้ว</button></span>
       </div>`).join('')}</div></div>` : ''}
     <div class="chips" style="margin-bottom:10px">${tab('open', 'ยังไม่เสร็จ')}${tab('all', 'ทั้งหมด')}${tab('done', 'เสร็จสิ้นแล้ว')}</div>
-    ${filtered.length ? `<div class="panel wrap"><table><tr><th>วันนัด</th><th>ชื่อ</th><th>โทรศัพท์</th><th>ประเภท</th><th>สถานะ</th><th></th></tr>${filtered.map(row).join('')}</table></div>` : empty('ยังไม่มีนัดติดตามในหมวดนี้')}`;
+    ${filtered.length ? `<div class="panel wrap"><table><tr><th>วันนัด</th><th>ชื่อ</th><th>โทรศัพท์</th><th>ประเภท</th><th>สถานะ</th><th></th></tr>${filtered.map(row).join('')}</table></div>` : empty('ยังไม่มีนัดหมายในหมวดนี้')}`;
   },
   keynote() {
     const sel = S.knSel || (S.knSel = []);
@@ -2401,7 +2423,7 @@ function splashView() {
 }
 function hubView() {
   setThemeColor('#aab0b8');
-  const apptDue = followupDueSoon().length; // แจ้งเตือน "ต้องโทรนัด" ทันทีที่เปิดแอป — กันลืมโทรแจ้งลูกค้าก่อนถึงวันนัด
+  const apptDue = apptDueSoon().length; // แจ้งเตือน "ต้องโทรนัด" ทันทีที่เปิดแอป — กันลืมโทรแจ้งลูกค้าก่อนถึงวันนัด (รวมทั้งนัดติดตามสายตาและนัดส่งแว่นลูกค้า)
   return `<div style="position:fixed;inset:0;background:${SILVER_BG};display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px;gap:26px">
   ${apptDue ? `<button data-act="apptgohub" style="position:fixed;top:18px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:10px 18px;border-radius:999px;border:1px solid rgba(201,169,97,.6);background:#fff;color:#7a3b2e;font-weight:600;font-size:13px;cursor:pointer;box-shadow:0 8px 20px rgba(20,22,26,.18);max-width:90vw;text-align:center">📞 มีนัดที่ต้องโทร ${apptDue} ราย — ดูรายชื่อ</button>` : ''}
   <img src="${LOGO_DATA_URI}" style="width:84px;height:84px;object-fit:contain;filter:drop-shadow(0 10px 18px rgba(20,22,26,.3))">
@@ -3826,10 +3848,22 @@ document.addEventListener('click', e => {
   else if (a === 'delseller') { if (confirm('ลบชื่อพนักงานขายนี้?')) softDelete('sellers', id); }
   else if (a === 'apptadd') followupQuickForm(id);
   else if (a === 'apptedit') followupQuickForm(id);
-  else if (a === 'apptcalled') { const r = find('prescriptions', id); if (r) { save('prescriptions', { ...r, meta: { ...r.meta, followup_status: 'called', followup_called_at: now() } }); commit(); toast('บันทึกว่าโทรแล้ว'); } }
-  else if (a === 'apptdone') { const r = find('prescriptions', id); if (r) { save('prescriptions', { ...r, meta: { ...r.meta, followup_status: 'done' } }); commit(); toast('ปิดรายการนัดติดตามแล้ว'); } }
+  else if (a === 'apptcalled') {
+    if (b.dataset.kind === 'pickup') { const qt = find('quotes', id); if (qt) { save('quotes', { ...qt, meta: { ...qt.meta, pickupStatus: 'called', pickupCalledAt: now() } }); commit(); toast('บันทึกว่าโทรแล้ว'); } }
+    else { const r = find('prescriptions', id); if (r) { save('prescriptions', { ...r, meta: { ...r.meta, followup_status: 'called', followup_called_at: now() } }); commit(); toast('บันทึกว่าโทรแล้ว'); } }
+  }
+  else if (a === 'apptdone') {
+    if (b.dataset.kind === 'pickup') { const qt = find('quotes', id); if (qt) { save('quotes', { ...qt, meta: { ...qt.meta, pickupStatus: 'done' } }); commit(); toast('ปิดรายการนัดส่งแว่นแล้ว'); } }
+    else { const r = find('prescriptions', id); if (r) { save('prescriptions', { ...r, meta: { ...r.meta, followup_status: 'done' } }); commit(); toast('ปิดรายการนัดติดตามแล้ว'); } }
+  }
   else if (a === 'apptcancel') {
-    if (confirm('ลบนัดติดตามนี้? (ไม่กระทบข้อมูลผลตรวจสายตาอื่นในใบนี้)')) {
+    if (b.dataset.kind === 'pickup') {
+      if (confirm('ลบนัดส่งแว่นลูกค้านี้? (แค่ลบวันนัดรับสินค้าออก ไม่กระทบรายการขายอื่นในบิลนี้)')) {
+        const qt = find('quotes', id);
+        if (qt) { const { pickupDate, pickupStatus, pickupCalledAt, ...restMeta } = qt.meta || {}; save('quotes', { ...qt, meta: restMeta }); commit(); }
+        closeDlg(); toast('ลบนัดส่งแว่นแล้ว');
+      }
+    } else if (confirm('ลบนัดติดตามนี้? (ไม่กระทบข้อมูลผลตรวจสายตาอื่นในใบนี้)')) {
       const r = find('prescriptions', id);
       if (r) { const { followup_date, followup_type, followup_note, followup_status, followup_called_at, ...rest } = r.meta || {}; save('prescriptions', { ...r, meta: Object.keys(rest).length ? rest : null }); commit(); }
       closeDlg(); toast('ลบนัดติดตามแล้ว');
