@@ -10,7 +10,7 @@ const baht = n => '฿' + Number(n || 0).toLocaleString('th-TH');
 const num = v => (v === '' || v == null || isNaN(+v)) ? null : +v;
 const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2800); };
 const errText = e => { const m = e?.message || String(e); try { return JSON.parse(m).message || m; } catch { return m; } };
-const APP_VERSION = 'v97'; // โชว์ไว้ที่แถบสถานะซิงก์ — เช็กง่ายๆ ว่าเครื่องนี้โหลดโค้ดรุ่นล่าสุดจริงหรือยัง (อัปเดตเลขนี้คู่กับ sw.js ทุกครั้งที่ส่งไฟล์ใหม่)
+const APP_VERSION = 'v98'; // โชว์ไว้ที่แถบสถานะซิงก์ — เช็กง่ายๆ ว่าเครื่องนี้โหลดโค้ดรุ่นล่าสุดจริงหรือยัง (อัปเดตเลขนี้คู่กับ sw.js ทุกครั้งที่ส่งไฟล์ใหม่)
 
 /* ---------- โครงสร้างข้อมูล (ตรงกับ supabase/schema.sql) ---------- */
 const COLS = {
@@ -3141,7 +3141,9 @@ function receiptHTML() {
   const frameDetail = d.items.filter(i => i.type === 'frame').map(i => { const ex = itemExtraLine(i, 'frame'); return ex ? `${i.name} (${ex})` : i.name; }).join(', ') || '-';
   const rxRow = (label, sph, cyl, axis, add, pd) => `<tr><td style="padding:2px 12px 2px 0;font-weight:600;white-space:nowrap">${label}</td><td style="padding:2px 10px">SPH ${fmtP(sph)}</td><td style="padding:2px 10px">CYL ${fmtP(cyl)}</td><td style="padding:2px 10px">AXIS ${axis ?? '-'}</td><td style="padding:2px 10px">ADD ${fmtP(add)}</td><td style="padding:2px 0">PD ${pd ?? '-'}</td></tr>`;
   const rxLine = rx ? `<table style="margin:2px 0 0;font-size:12.5px">${rxRow('ขวา', rx.od_sph, rx.od_cyl, rx.od_axis, rx.od_add ?? rx.add_power, rx.od_pd ?? rx.pd)}${rxRow('ซ้าย', rx.os_sph, rx.os_cyl, rx.os_axis, rx.os_add ?? rx.add_power, rx.os_pd ?? rx.pd)}</table>${rx.examiner ? `<span class="tag">ผู้ตรวจ: ${esc(rx.examiner)}</span>` : ''}` : '<span class="tag">ไม่มีข้อมูลค่าสายตาในระบบ</span>';
-  return `<div class="sheet">
+  // เนื้อหาใบเสร็จตัวจริง (ไม่รวมฟอร์มแก้ไขด้านล่าง) — แยกเป็นตัวแปรเพื่อพิมพ์ซ้ำ 2 ชุดในคราวเดียว (เก็บไว้เป็นประวัติร้าน 1 ใบ + ให้ลูกค้า 1 ใบ) โดยไม่ต้องกดพิมพ์ 2 รอบ
+  const copyLabel = txt => `<p class="tag" style="text-align:center;margin:6px 0 0">— ${esc(txt)} —</p>`;
+  const rcptCopy = (label) => `
     <div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">
       <img src="${RECEIPT_LOGO_DATA_URI}" style="height:46px;object-fit:contain;flex-shrink:0">
       <div style="font-size:11px;color:var(--mute,#69756d);line-height:1.5">
@@ -3168,6 +3170,13 @@ function receiptHTML() {
     </div>
     <div style="margin-top:16px;padding-top:10px;border-top:1px dashed var(--line,#e4ddd2);font-size:11px;color:var(--mute,#69756d);line-height:1.6">
       <b>หมายเหตุ:</b> สินค้าเมื่อสั่งซื้อแล้ว <b>ไม่สามารถยกเลิกหรือคืนเงินได้</b> · รับประกันค่าสายตา 1 เดือน (เฉพาะลูกค้าที่ให้ทางร้านวัดค่าสายตาให้เท่านั้น) · กรณีเลนส์เป็นรอย หรือกรอบแว่นลอก/หัก/ชำรุดจากการใช้งาน ไม่อยู่ในเงื่อนไขการรับประกัน · มีบริการหลังการขายเฉพาะกรอบแว่นของทางร้าน ดัดทรงแว่น/ขันน็อต/เปลี่ยนแป้นจมูก/ทำความสะอาดแว่นตา ฟรีตลอดอายุการใช้งาน
+    </div>
+    ${label ? copyLabel(label) : ''}`;
+  return `<style>@media print{.rcptPrintCopies{display:block!important}}</style><div class="sheet">
+    <div class="noprint">${rcptCopy('')}</div>
+    <div class="rcptPrintCopies" style="display:none">
+      <div>${rcptCopy('สำเนาที่ 1 — เก็บไว้ที่ร้าน')}</div>
+      <div style="page-break-before:always;break-before:page">${rcptCopy('สำเนาที่ 2 — มอบให้ลูกค้า')}</div>
     </div>
     <form data-form="receiptmeta" class="noprint" style="margin-top:14px">
       <div class="two"><label>เลขที่ใบเสร็จ<input name="receipt_no" value="${esc(RCPT.no)}" placeholder="เว้นว่าง = รันเลขให้ใหม่อัตโนมัติ"></label><label>วันที่ออกใบเสร็จ<input type="date" name="receipt_date" value="${esc(RCPT.date)}"></label></div>
@@ -3837,9 +3846,11 @@ document.addEventListener('click', e => {
     };
     // รอให้เบราว์เซอร์ "วาด/เพนต์" เนื้อหาใบเสร็จที่เพิ่งสร้าง/อัปเดตใหม่เสร็จก่อนค่อยสั่งพิมพ์จริง — เคสที่ยังไม่มีเลขที่ใบ (ต้องรันเลขที่ใหม่ + สร้างใบเสร็จใหม่พร้อมกันตรงนี้) ใช้เวลาวาดนานกว่าปกติเล็กน้อย
     // ถ้าสั่งพิมพ์เร็วเกินไปก่อนวาดเสร็จ บางเครื่อง (โดยเฉพาะไอแพดบางรุ่น) จะได้หน้ากระดาษเปล่าในรอบแรก ต้องกดพิมพ์ซ้ำถึงจะขึ้นถูก — แก้ด้วยการรอ 2 รอบเพนต์ (requestAnimationFrame) บวกรอโลโก้ถอดรหัสเสร็จก่อน
-    const logoImg = $('#dlg img');
+    // ตอนนี้ใบเสร็จมีโลโก้ซ้ำหลายชุด (ตัวอย่างบนจอ 1 + สำเนาพิมพ์ 2 ใบ) ต้องรอให้ถอดรหัสครบทุกรูปก่อนค่อยพิมพ์ ไม่ใช่แค่รูปแรก
+    const logoImgs = [...document.querySelectorAll('#dlg img')];
     const afterPaint = () => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(doPrint, 60)));
-    if (logoImg && !logoImg.complete && logoImg.decode) logoImg.decode().catch(() => {}).then(afterPaint, afterPaint);
+    const pending = logoImgs.filter(im => !im.complete && im.decode);
+    if (pending.length) Promise.allSettled(pending.map(im => im.decode())).then(afterPaint);
     else afterPaint();
   }
   else if (a === 'close') closeDlg();
