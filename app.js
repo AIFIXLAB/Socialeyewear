@@ -10,7 +10,7 @@ const baht = n => '฿' + Number(n || 0).toLocaleString('th-TH');
 const num = v => (v === '' || v == null || isNaN(+v)) ? null : +v;
 const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2800); };
 const errText = e => { const m = e?.message || String(e); try { return JSON.parse(m).message || m; } catch { return m; } };
-const APP_VERSION = 'v98'; // โชว์ไว้ที่แถบสถานะซิงก์ — เช็กง่ายๆ ว่าเครื่องนี้โหลดโค้ดรุ่นล่าสุดจริงหรือยัง (อัปเดตเลขนี้คู่กับ sw.js ทุกครั้งที่ส่งไฟล์ใหม่)
+const APP_VERSION = 'v99'; // โชว์ไว้ที่แถบสถานะซิงก์ — เช็กง่ายๆ ว่าเครื่องนี้โหลดโค้ดรุ่นล่าสุดจริงหรือยัง (อัปเดตเลขนี้คู่กับ sw.js ทุกครั้งที่ส่งไฟล์ใหม่)
 
 /* ---------- โครงสร้างข้อมูล (ตรงกับ supabase/schema.sql) ---------- */
 const COLS = {
@@ -564,10 +564,12 @@ function pickupRows() {
   return live('quotes').filter(q => q.meta && q.meta.pickupDate).map(q => {
     const lensItems = live('quote_items').filter(i => i.quote_id === q.id && i.product_type === 'lens');
     const lensNote = lensItems.map(i => i.item_name_snapshot).join(', ');
+    // ถ้าตอนขายติ๊ก "ส่งพัสดุให้ลูกค้า" ไว้ จะแยกเป็นนัด "ส่งพัสดุ" (ไม่ใช่มารับที่ร้าน) และต่อท้ายข้อมูลขนส่ง/เลขพัสดุที่กรอกไว้ให้เห็นในรายการเลย ไม่ต้องเปิดบิลเข้าไปดู
+    const shipNote = q.meta.isShipping ? [q.meta.shippingCourier ? `ขนส่ง: ${q.meta.shippingCourier}` : '', q.meta.shippingTrackingNo ? `เลขพัสดุ: ${q.meta.shippingTrackingNo}` : (q.meta.isShipping ? 'ยังไม่กรอกเลขพัสดุ' : '')].filter(Boolean).join(' · ') : '';
     return {
       kind: 'pickup', id: q.id, customer_id: q.customer_id, date: q.meta.pickupDate,
-      typeLabel: 'นัดส่งแว่นลูกค้า' + (q.quote_number ? ` (${q.quote_number})` : ''),
-      note: lensNote, status: q.meta.pickupStatus || 'pending'
+      typeLabel: (q.meta.isShipping ? 'นัดส่งพัสดุลูกค้า' : 'นัดส่งแว่นลูกค้า') + (q.quote_number ? ` (${q.quote_number})` : ''),
+      note: [lensNote, shipNote].filter(Boolean).join(' · '), status: q.meta.pickupStatus || 'pending'
     };
   });
 }
@@ -587,8 +589,8 @@ function latestRxForFollowup(custId) {
 const S = { v: 'customers', need: 'general', cart: [], cust: '', disc: 0, notes: '', q: '', pq: '', ptype: 'all', pbrand: '', staff: null, mode: 'splash', custView: 'all', custFrom: '', custTo: '', catQ: '', catCompare: [], catDetail: null, catReturn: '', catDesign: '', catMain: '', activeSeller: null, varPick: null, knSel: [], knIdx: 0 };
 const freshLR = () => ({ purpose: [], other: '', vision: [], lenstype: [], brand: [], level: [], lensIndex: [], coating: [], photochromic: [], age: '', budget: '', occupation: '', notes: '' });
 const freshDisc = () => ({ type: 'amt', val: 0 });
-let K = { step: 'lookup', custId: null, phone: '', photo: null, pcat: 'frame', pq: '', cc: [], ccOther: '', ccNew: '', hist: [], lr: freshLR(), lookupResults: [], lastQuoteId: null, discFrame: freshDisc(), discLens: freshDisc(), lensFilterOn: true, examMeta: null, examDraft: {}, frames: [], pickupDate: '', paidFull: false, editRxId: null, editRxFrom: null };
-const kioskReset = () => { K = { step: 'lookup', custId: null, phone: '', photo: null, pcat: 'frame', pq: '', cc: [], ccOther: '', ccNew: '', hist: [], lr: freshLR(), lookupResults: [], lastQuoteId: null, detailProdId: null, discFrame: freshDisc(), discLens: freshDisc(), lensFilterOn: true, examMeta: null, examDraft: {}, frames: [], pickupDate: '', paidFull: false, editRxId: null, editRxFrom: null }; RCPT = null; RCPT_FOR = null; };
+let K = { step: 'lookup', custId: null, phone: '', photo: null, pcat: 'frame', pq: '', cc: [], ccOther: '', ccNew: '', hist: [], lr: freshLR(), lookupResults: [], lastQuoteId: null, discFrame: freshDisc(), discLens: freshDisc(), lensFilterOn: true, examMeta: null, examDraft: {}, frames: [], pickupDate: '', isShipping: false, paidFull: false, editRxId: null, editRxFrom: null };
+const kioskReset = () => { K = { step: 'lookup', custId: null, phone: '', photo: null, pcat: 'frame', pq: '', cc: [], ccOther: '', ccNew: '', hist: [], lr: freshLR(), lookupResults: [], lastQuoteId: null, detailProdId: null, discFrame: freshDisc(), discLens: freshDisc(), lensFilterOn: true, examMeta: null, examDraft: {}, frames: [], pickupDate: '', isShipping: false, paidFull: false, editRxId: null, editRxFrom: null }; RCPT = null; RCPT_FOR = null; };
 // เปิดฟอร์มแก้ไขผลตรวจสายตาที่บันทึกไว้แล้ว — ดึงข้อมูลเดิมทั้งหมดกลับเข้าฟอร์ม ไม่ว่าจะกดมาจากหน้าลูกค้า (หลังบ้าน) หรือหน้าประวัติการใช้บริการ (ฝั่งหน้าร้าน)
 function openEditExam(id, from) {
   const r = find('prescriptions', id); if (!r) return;
@@ -2933,7 +2935,8 @@ function kioskCart() {
     <div class="row" style="border:0;margin-top:6px"><span>ยอดรวมก่อนลด</span><span>${baht(c.sub)}</span></div>
     ${c.discTotal ? `<div class="row" style="border:0"><span>ส่วนลดรวม</span><span>-${baht(c.discTotal)}</span></div>` : ''}
     <div class="row" style="border:0"><b>รวมทั้งสิ้น</b><b>${baht(c.total)}</b></div>
-    ${S.cart.length ? `<label style="margin-top:10px">วันนัดรับสินค้า (ถ้ามี)<input type="date" data-bind="kioskpickup" value="${esc(K.pickupDate || '')}"></label>` : ''}
+    ${S.cart.length ? `<label style="margin-top:10px">${K.isShipping ? 'วันนัดส่งพัสดุ (ถ้ามี)' : 'วันนัดรับสินค้า (ถ้ามี)'}<input type="date" data-bind="kioskpickup" value="${esc(K.pickupDate || '')}"></label>
+    <label class="chk" style="margin-top:6px"><input type="checkbox" data-bind="kioskshipping" ${K.isShipping ? 'checked' : ''}> ส่งพัสดุให้ลูกค้า (ไม่ได้มารับที่ร้าน)</label>` : ''}
     <div class="foot" style="margin-top:18px">
       <button class="btn line" data-act="kioskback">ย้อนกลับ</button>
       ${S.cart.length ? `<button class="btn line" data-act="receiptpreview">ดูตัวอย่าง/พิมพ์ใบเสร็จ</button>` : ''}
@@ -3021,9 +3024,12 @@ function quoteSheet(id) {
   ${payments.length ? `<div class="wrap" style="margin:10px 0"><table><tr><th>เลขที่</th><th>วันที่</th><th>ประเภท</th><th style="text-align:right">จำนวนเงิน</th><th>ช่องทาง</th><th class="noprint"></th></tr>${payments.map(p => `<tr><td>${esc(p.docNo || '-')}</td><td>${day(p.date)}</td><td>${p.kind === 'deposit' ? 'รับมัดจำ' : 'ชำระส่วนที่เหลือ'}</td><td style="text-align:right">${baht(p.amount)}</td><td>${(p.methods || []).map(m => PAY_LABELS[m] || m).join(' + ') || '-'}</td><td class="act noprint"><button type="button" class="btn line sm" data-act="viewdeposit" data-id="${id}" data-pid="${p.id}">พิมพ์ใบรับเงิน</button></td></tr>`).join('')}</table></div>` : ''}
   <form data-form="quote" data-id="${id}" class="noprint">
     <div class="two"><label>สถานะ<select name="status">${Object.entries(QST).map(([k, l]) => `<option value="${k}" ${q.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>${fld('valid_until', 'ใช้ได้ถึง', q.valid_until || '', 'date')}</div>
-    <div class="two">${fld('pickup_date', 'วันนัดรับสินค้า', (q.meta && q.meta.pickupDate) || '', 'date', lockPickup ? 'disabled' : '')}<div></div></div>
+    <div class="two">${fld('pickup_date', q.meta && q.meta.isShipping ? 'วันนัดส่งพัสดุ' : 'วันนัดรับสินค้า', (q.meta && q.meta.pickupDate) || '', 'date', lockPickup ? 'disabled' : '')}<div></div></div>
     ${lockPickup ? '<p class="tag">ชำระครบแล้ว ไม่สามารถแก้วันนัดรับได้</p>' : ''}
-    ${pickupHistory.length ? `<p class="tag">ประวัติแก้วันนัดรับ: ${pickupHistory.map(h => `${h.from ? day(h.from) : '-'} → ${h.to ? day(h.to) : '-'} (${day(h.at)})`).join(' · ')}</p>` : ''}
+    ${pickupHistory.length ? `<p class="tag">ประวัติแก้วันนัด: ${pickupHistory.map(h => `${h.from ? day(h.from) : '-'} → ${h.to ? day(h.to) : '-'} (${day(h.at)})`).join(' · ')}</p>` : ''}
+    ${q.meta && q.meta.isShipping ? `<div class="two">${fld('shipping_courier', 'บริษัทขนส่ง', q.meta.shippingCourier || '', 'text', 'list="courierList" placeholder="เช่น Kerry, Flash, ไปรษณีย์ไทย, J&T"')}${fld('shipping_tracking_no', 'เลขพัสดุ (Tracking No.)', q.meta.shippingTrackingNo || '', 'text', 'placeholder="เลขติดตามพัสดุ"')}</div>
+    <datalist id="courierList"><option value="Kerry Express"><option value="Flash Express"><option value="ไปรษณีย์ไทย (EMS)"><option value="J&amp;T Express"><option value="Ninja Van"></datalist>
+    ${Array.isArray(q.meta.shippingHistory) && q.meta.shippingHistory.length ? `<p class="tag">ประวัติส่งพัสดุ: ${q.meta.shippingHistory.map(h => `${day(h.at)} · ${esc(h.courier || '-')} · ${esc(h.trackingNo || '-')}`).join(' · ')}</p>` : ''}` : ''}
     <label>หมายเหตุ<textarea name="notes" rows="2">${esc(q.notes || '')}</textarea></label>
     <div class="foot" style="flex-wrap:wrap">
       <button type="button" class="btn line" data-act="close">ปิด</button>
@@ -3237,7 +3243,7 @@ function kioskSaveOrder() {
   const lrNote = lrSummary();
   const discNote = c.discTotal ? `ส่วนลด — กรอบ: ${c.discFrameAmt ? baht(c.discFrameAmt) : '-'} / เลนส์: ${c.discLensAmt ? baht(c.discLensAmt) : '-'}` : '';
   const payVals = RCPT ? RCPT.pay.slice() : [];
-  const meta = { payment: payVals, signature: RCPT ? (RCPT.sig || '') : '', seller: S.activeSeller || '', pickupDate: K.pickupDate || null };
+  const meta = { payment: payVals, signature: RCPT ? (RCPT.sig || '') : '', seller: S.activeSeller || '', pickupDate: K.pickupDate || null, isShipping: K.isShipping || false };
   if (K.paidFull && c.total > 0.004) {
     meta.payments = [{ id: uid(), kind: 'final', amount: c.total, date: now().slice(0, 10), methods: payVals, note: 'ติ๊กชำระครบแล้วจากหน้าตัวอย่างใบเสร็จก่อนบันทึกออเดอร์', seller: S.activeSeller || null, docNo: nextDepositNo(), at: now() }];
   }
@@ -3246,7 +3252,7 @@ function kioskSaveOrder() {
   const cartBefore = S.cart.slice();
   cartBefore.forEach(i => save('quote_items', { id: uid(), quote_id: qid, product_id: i.productId || i.id, item_name_snapshot: i.name, product_type: i.type, quantity: i.qty, unit_price_thb: i.price, line_total_thb: i.price * i.qty, meta: cartItemMeta(i), deleted_at: null }));
   verifySaleItems(qid, cartBefore);
-  S.cart = []; K.hist = []; K.lr = freshLR(); K.lastQuoteId = qid; K.discFrame = freshDisc(); K.discLens = freshDisc(); K.pickupDate = ''; K.paidFull = false; RCPT = null; RCPT_FOR = null; commit();
+  S.cart = []; K.hist = []; K.lr = freshLR(); K.lastQuoteId = qid; K.discFrame = freshDisc(); K.discLens = freshDisc(); K.pickupDate = ''; K.isShipping = false; K.paidFull = false; RCPT = null; RCPT_FOR = null; commit();
   return qid;
 }
 // ===== ระบบรับเงินมัดจำ / รับชำระส่วนที่เหลือ =====
@@ -3977,11 +3983,11 @@ document.addEventListener('click', e => {
     const c = cartCalc(), qid = uid();
     const lrNote = lrSummary();
     const discNote = c.discTotal ? `ส่วนลด — กรอบ: ${c.discFrameAmt ? baht(c.discFrameAmt) : '-'} / เลนส์: ${c.discLensAmt ? baht(c.discLensAmt) : '-'}` : '';
-    save('quotes', { id: qid, customer_id: S.cust || null, quote_number: null, status: 'accepted', subtotal_thb: c.sub, discount_thb: c.discTotal, total_thb: c.total, notes: [lrNote ? `ความต้องการลูกค้า: ${lrNote}` : '', discNote].filter(Boolean).join(' · ') || null, valid_until: null, receipt_date: null, meta: { payment: [], signature: '', seller: S.activeSeller || '', pickupDate: K.pickupDate || null }, deleted_at: null });
+    save('quotes', { id: qid, customer_id: S.cust || null, quote_number: null, status: 'accepted', subtotal_thb: c.sub, discount_thb: c.discTotal, total_thb: c.total, notes: [lrNote ? `ความต้องการลูกค้า: ${lrNote}` : '', discNote].filter(Boolean).join(' · ') || null, valid_until: null, receipt_date: null, meta: { payment: [], signature: '', seller: S.activeSeller || '', pickupDate: K.pickupDate || null, isShipping: K.isShipping || false }, deleted_at: null });
     const cartBefore = S.cart.slice();
     cartBefore.forEach(i => save('quote_items', { id: uid(), quote_id: qid, product_id: i.productId || i.id, item_name_snapshot: i.name, product_type: i.type, quantity: i.qty, unit_price_thb: i.price, line_total_thb: i.price * i.qty, meta: cartItemMeta(i), deleted_at: null }));
     verifySaleItems(qid, cartBefore);
-    S.cart = []; K.lr = freshLR(); K.discFrame = freshDisc(); K.discLens = freshDisc(); K.pickupDate = ''; K.lastQuoteId = qid; commit();
+    S.cart = []; K.lr = freshLR(); K.discFrame = freshDisc(); K.discLens = freshDisc(); K.pickupDate = ''; K.isShipping = false; K.lastQuoteId = qid; commit();
     openPaymentForm(qid, 'deposit');
   }
   else if (a === 'kioskprintreceipt') { if (K.lastQuoteId) openReceipt(K.lastQuoteId); }
@@ -4057,6 +4063,7 @@ document.addEventListener('change', e => {
   else if (k === 'disclensval') { K.discLens.val = Math.max(0, +e.target.value || 0); render(); }
   else if (k === 'notes') S.notes = e.target.value;
   else if (k === 'kioskpickup') K.pickupDate = e.target.value || '';
+  else if (k === 'kioskshipping') { K.isShipping = e.target.checked; render(); }
   else if (k === 'qstatus') { save('quotes', { ...find('quotes', e.target.dataset.id), status: e.target.value }); commit(); }
   else if (k === 'url' || k === 'key') { ls.set(k, e.target.value.trim()); toast('บันทึกการตั้งค่าแล้ว'); setStatus(); }
   else if (k === 'newprodtype') { const draft = readProdDraft(e.target.closest('form')); draft.product_type = e.target.value; prodForm(draft); }
@@ -4240,6 +4247,18 @@ document.addEventListener('submit', async e => {
         hist.push({ from: oldPickup, to: newPickup, at: now() });
         meta.pickupHistory = hist;
         meta.pickupDate = newPickup;
+      }
+      // บันทึกข้อมูลขนส่ง/เลขพัสดุ (เฉพาะบิลที่ติ๊ก "ส่งพัสดุให้ลูกค้า" ไว้ตอนขาย) — เก็บประวัติทุกครั้งที่แก้ ไว้ย้อนดูได้ว่าส่งวันไหน เลขอะไร บริษัทอะไร
+      if (meta.isShipping) {
+        const newCourier = (d.shipping_courier || '').trim();
+        const newTracking = (d.shipping_tracking_no || '').trim();
+        if (newCourier !== (meta.shippingCourier || '') || newTracking !== (meta.shippingTrackingNo || '')) {
+          const shist = Array.isArray(meta.shippingHistory) ? meta.shippingHistory.slice() : [];
+          if (newCourier || newTracking) shist.push({ courier: newCourier, trackingNo: newTracking, at: now() });
+          meta.shippingHistory = shist;
+          meta.shippingCourier = newCourier;
+          meta.shippingTrackingNo = newTracking;
+        }
       }
       save('quotes', { ...q0, status: d.status, valid_until: d.valid_until || null, notes: d.notes.trim() || null, meta });
       commit(); quoteSheet(id); toast('บันทึกใบเสนอราคาแล้ว');
