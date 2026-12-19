@@ -10,7 +10,7 @@ const baht = n => '฿' + Number(n || 0).toLocaleString('th-TH');
 const num = v => (v === '' || v == null || isNaN(+v)) ? null : +v;
 const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2800); };
 const errText = e => { const m = e?.message || String(e); try { return JSON.parse(m).message || m; } catch { return m; } };
-const APP_VERSION = 'v100'; // โชว์ไว้ที่แถบสถานะซิงก์ — เช็กง่ายๆ ว่าเครื่องนี้โหลดโค้ดรุ่นล่าสุดจริงหรือยัง (อัปเดตเลขนี้คู่กับ sw.js ทุกครั้งที่ส่งไฟล์ใหม่)
+const APP_VERSION = 'v101'; // โชว์ไว้ที่แถบสถานะซิงก์ — เช็กง่ายๆ ว่าเครื่องนี้โหลดโค้ดรุ่นล่าสุดจริงหรือยัง (อัปเดตเลขนี้คู่กับ sw.js ทุกครั้งที่ส่งไฟล์ใหม่)
 
 /* ---------- โครงสร้างข้อมูล (ตรงกับ supabase/schema.sql) ---------- */
 const COLS = {
@@ -3288,6 +3288,9 @@ function depositReceiptHTML(quoteId, paymentId) {
   if (!pay) return '<p>ไม่พบรายการรับเงินนี้</p>';
   const d = receiptData(quoteId);
   const cust = d.customerId ? find('customer_profiles', d.customerId) : null;
+  const rx = d.customerId ? latestRx(d.customerId) : null; // ใบมัดจำก็ควรมีค่าสายตาแนบไปด้วย ไม่งั้นลูกค้าเอาไปใช้อ้างอิงต่อไม่ได้ (เคยลืมใส่ไว้)
+  const rxRow = (label, sph, cyl, axis, add, pd) => `<tr><td style="padding:2px 12px 2px 0;font-weight:600;white-space:nowrap">${label}</td><td style="padding:2px 10px">SPH ${fmtP(sph)}</td><td style="padding:2px 10px">CYL ${fmtP(cyl)}</td><td style="padding:2px 10px">AXIS ${axis ?? '-'}</td><td style="padding:2px 10px">ADD ${fmtP(add)}</td><td style="padding:2px 0">PD ${pd ?? '-'}</td></tr>`;
+  const rxLine = rx ? `<table style="margin:2px 0 0;font-size:12.5px">${rxRow('ขวา', rx.od_sph, rx.od_cyl, rx.od_axis, rx.od_add ?? rx.add_power, rx.od_pd ?? rx.pd)}${rxRow('ซ้าย', rx.os_sph, rx.os_cyl, rx.os_axis, rx.os_add ?? rx.add_power, rx.os_pd ?? rx.pd)}</table>${rx.examiner ? `<span class="tag">ผู้ตรวจ: ${esc(rx.examiner)}</span>` : ''}` : '<span class="tag">ไม่มีข้อมูลค่าสายตาในระบบ</span>';
   const paidUpToThis = quotePayments(q).filter(p => (p.at || '') <= (pay.at || '')).reduce((s, p) => s + (+p.amount || 0), 0);
   const balAfter = Math.max(0, Math.round((q.total_thb - paidUpToThis) * 100) / 100);
   const title = pay.kind === 'deposit' ? 'ใบรับเงินมัดจำ' : 'ใบรับเงิน (ชำระส่วนที่เหลือ)';
@@ -3301,6 +3304,7 @@ function depositReceiptHTML(quoteId, paymentId) {
     <p class="tag" style="margin:0 0 8px">เอกสารนี้เป็น${title} ไม่ใช่ใบเสร็จรับเงินสำหรับยอดเต็ม</p>
     <div class="meta">เลขที่ ${esc(pay.docNo || '')} · วันที่ ${day(pay.date)}${pay.seller ? ` · ผู้รับเงิน: ${esc(pay.seller)}` : ''}${q.quote_number ? ` · อ้างอิงใบเสนอราคา ${esc(q.quote_number)}` : ''}</div>
     <p style="margin:4px 0"><b>ชื่อ-นามสกุล:</b> ${esc(cust?.full_name || 'ลูกค้าทั่วไป')}${cust?.customer_code ? ` <span class="tag">(${esc(cust.customer_code)})</span>` : ''}</p>
+    <div style="margin:4px 0"><b>ค่าสายตาที่ตัด:</b>${rxLine}</div>
     <table><tr><th>รายการ</th><th>จำนวน</th><th>ราคา/หน่วย</th><th style="text-align:right">รวม</th></tr>${d.items.map(i => { const ex = itemExtraLine(i, i.type); return `<tr><td>${esc(i.name)}${ex ? `<br><span class="tag">${esc(ex)}</span>` : ''}</td><td>${i.qty}</td><td>${baht(i.price)}</td><td style="text-align:right">${baht(i.lineTotal)}</td></tr>`; }).join('')}</table>
     <div class="row"><span>รวมสินค้า</span><span>${baht(d.sub)}</span></div>
     ${d.discTotal ? `<div class="row"><span>ส่วนลด</span><span>-${baht(d.discTotal)}</span></div>` : ''}
